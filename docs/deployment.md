@@ -27,6 +27,9 @@ Apply pending migrations in filename order:
 | [`202610120001_classroom_mvp.sql`](../supabase/migrations/202610120001_classroom_mvp.sql) | Preserves core rows; converts access codes to text; adds uniqueness and validation constraints, individual assessments, hashed sessions, and the original limiter. Adds automatic IDs when an existing bigint grade ID has neither an identity nor a default. Replaces classroom/profile row-level security policies. |
 | [`202610150001_tests_quizzes.sql`](../supabase/migrations/202610150001_tests_quizzes.sql) | Adds class tests/quizzes, scores, and transactional functions with revision checks. Preserves existing assessments, grades, codes, policies, and sessions. |
 | [`202610150002_browser_login_limits.sql`](../supabase/migrations/202610150002_browser_login_limits.sql) | Adds the browser limiter and atomic login function; removes the original limiter and its address-derived hashes. Requires the coordinated rollout below. |
+| [`202612160001_gradebooks.sql`](../supabase/migrations/202612160001_gradebooks.sql) | Adds independent teacher gradebooks and revision-checked saves. Apply before deploying the updated `axiom-api` and frontend. Does not change existing student results. |
+| [`202612160002_gradebook_class_semesters.sql`](../supabase/migrations/202612160002_gradebook_class_semesters.sql) | Enforces one saved class-specific gradebook per semester. Deploy updated API and frontend afterward; leaves legacy books intact. |
+| [`202612160003_class_sharing.sql`](../supabase/migrations/202612160003_class_sharing.sql) | Default-off class sharing flags, per-class leaderboard counts, and revision-checked service-role saves. Apply before the new API and student frontend. |
 
 The first migration removes existing permissive policies. If other applications depend on those policies, review their compatibility before proceeding. See [authentication and security](authentication.md#database-access-and-secrets) for the resulting access model.
 
@@ -45,6 +48,10 @@ If SQL was applied manually, reconcile the CLI's migration history before pushin
 Run the applicable [database tests](testing.md#database-scenarios) in staging before applying the reviewed changes to production.
 
 ## Deploy Edge Functions
+
+On December 17, 2026, the class/semester and sharing migrations (`202612160002`, `202612160003`) were applied to the linked Axiom project, followed by the updated `axiom-api`. The user approved committing and pushing the reviewed workspace to `main` for Vercel production deployment. The two pending migrations were verified in a dry run and applied through an isolated migration directory, excluding the older manually-applied initial migration. New class sharing defaults remain off.
+
+The gradebook migration, updated `axiom-api`, and frontend were deployed to the linked Axiom project on December 16, 2026. The CLI dry run listed only `202612160001_gradebooks.sql` before it was applied. The initial `202610120001` migration remains absent from the hosted CLI history; this release used an isolated migration directory containing the two recorded October migrations and the new gradebook migration, without replaying or altering earlier migrations. Reconcile that older history before using an unrestricted `supabase db push` from the full source tree.
 
 Deploy the four function entry points after the database is compatible:
 

@@ -2,6 +2,16 @@
 
 Teachers manage a shared roster, import student names, and record individual or class assessment results. Students use the access code from their teacher to view their own grades.
 
+## Student names and reports
+
+Create Student has separate **English name** and **Chinese name (optional)** inputs. English is required for new manual students; leaving Chinese blank is supported. Both are stored together in the existing name field, preserving identity, existing imports, and API compatibility. Under Student, English is displayed above Chinese; the Chinese visibility preference still applies. Existing Chinese-only identities remain readable. Edit Name presents the same two fields.
+
+Use **Reports** in the Teacher dashboard to print or save a PDF of an individual gradebook progress report or a class summary. Reports use saved semester/class gradebooks and do not publish changes to the existing student Grades page. See the [gradebook guide](gradebook.md).
+
+## Student sharing and student view
+
+Each class has default-off switches for progress reports and leaderboard publication, plus its own leaderboard size. Configure these in **Student sharing**, then save the class settings. Only enabled class boards are published; only that student's report rows are shared. Use **Preview student view** on a student's row to inspect the current learner experience without signing the teacher out. Copy the existing access code and sign in from a private window to test actual student login.
+
 ## Find and edit students
 
 The teacher dashboard supports these roster operations:

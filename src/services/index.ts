@@ -1,5 +1,14 @@
 // Provider boundary: components consume Axiom types and services only.
 import { provider } from "./providers/supabaseProvider";
+export const classSharingService = { list: provider.getClassSharing, save: provider.saveClassSharing };
+export const studentExperienceService = { get: provider.getStudentExperience, sharing: provider.getStudentSharing, preview: provider.previewStudent };
+export const leaderboardsService = { get: provider.getLeaderboards };
+export const gradebookService = {
+  list: provider.listGradebooks,
+  get: provider.getGradebook,
+  save: provider.saveGradebook,
+  delete: provider.deleteGradebook,
+};
 export const authService = {
   getTeacherSession: () => provider.getTeacherSession(),
   subscribe: (callback: () => void) =>

@@ -60,3 +60,9 @@ export type TeacherSession = {
   user: TeacherUser | null;
   profile: Profile | null;
 };
+export type StudentExperience = {
+  grades: StudentGrades;
+  progressReports: import("./gradebook").GradebookDocument[];
+  progressReportsEnabled: boolean;
+  leaderboardEnabled: boolean;
+};

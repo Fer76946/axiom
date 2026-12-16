@@ -425,3 +425,21 @@
     border-bottom: 1px solid var(--color-border);
   }
 }
+.class-sharing-card { padding: 24px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface); margin-block: 24px; }
+.class-sharing-card .section-heading { align-items: start; flex-wrap: wrap; }
+.class-sharing-card .section-heading p { max-width: 740px; line-height: 1.6; }
+.class-sharing-row { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 18px 0; border-top: 1px solid var(--color-border); }
+.class-sharing-row > strong { flex: 1; min-width: 160px; font-size: .85rem; }
+.class-sharing-row > strong > span { display: block; margin-top: 5px; color: var(--color-text-secondary); }
+.class-sharing-row fieldset { display: flex; align-items: center; flex-wrap: wrap; gap: 18px; }
+.class-sharing-row .sharing-switch { display: flex; align-items: center; gap: 10px; font-size: .78rem; font-weight: 450; cursor: pointer; }
+.sharing-switch input { appearance: none; width: 44px; min-width: 44px; min-height: 26px; height: 26px; border-radius: 20px; padding: 0; background: var(--color-border-strong); border: 0; position: relative; cursor: pointer; }
+.sharing-switch input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform 120ms; }
+.sharing-switch input:checked { background: var(--color-primary); }
+.sharing-switch input:checked::after { transform: translateX(18px); }
+.sharing-switch b { display: block; font-size: .7rem; color: var(--color-text-secondary); }
+.sharing-count { display: grid; gap: 4px; font-size: .72rem; }
+.sharing-count input { max-width: 90px; min-height: 40px; padding: 8px; }
+@media (max-width: 600px) { .class-sharing-card { padding: 16px; } .class-sharing-row > strong { width: 100%; } .class-sharing-row fieldset { width: 100%; } .sharing-count input { font-size: 16px; } }
+.class-sharing-row .sharing-switch { min-height: 44px; }
+.sample-student-controls label { display: grid; gap: 6px; max-width: 420px; }

@@ -148,3 +148,12 @@
 .grades-heading p {
   overflow-wrap: anywhere;
 }
+.student-view { display: grid; gap: 24px; }
+.student-sharing-note { color: var(--color-text-secondary); font-size: .85rem; }
+.student-preview-dialog { width: min(1100px, calc(100vw - 24px)); max-height: 90dvh; overflow: auto; border: 1px solid var(--color-border); border-radius: 16px; padding: 24px; color: var(--color-text); background: var(--color-background); }
+.student-preview-dialog::backdrop { background: #10122499; }
+.student-preview-header { display: flex; gap: 20px; justify-content: space-between; margin-bottom: 24px; }
+.student-preview-header h2 { margin: 0; }
+.student-preview-header p { font-size: .8rem; color: var(--color-text-secondary); }
+.student-preview-header button { align-self: start; }
+@media (max-width: 600px) { .student-preview-dialog { padding: 14px; } }

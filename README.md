@@ -7,6 +7,8 @@ Axiom is a classroom portal for managing student rosters, recording grades, and 
 - Student management with name search, subject/class filters, and bilingual name display
 - Excel and CSV roster imports with editable previews and duplicate-name review
 - Class tests and quizzes, individual assessment results, and overall grades
+- Per-class semester gradebooks with editable score grids, undo/redo, and automatic points or weighted-category averages
+- Printable student/class reports, default-off student report sharing and name-only leaderboards, and teacher student-view previews
 - Separate teacher and student authentication with server-side authorization
 - Responsive layouts, light and dark themes, and Vercel Web Analytics
 
@@ -53,6 +55,7 @@ See the [testing guide](docs/testing.md) for server tests, database scenarios, a
 
 ## Documentation
 
+- [Gradebook](docs/gradebook.md): independent gradebooks, score entry, calculations, and release requirements
 - [Architecture](docs/architecture.md): code organization, data flow, routes, and current scope
 - [Authentication and security](docs/authentication.md): teacher authorization, student sessions, and browser login limits
 - [Student management](docs/student-management.md): roster workflows, imports, exports, and assessments

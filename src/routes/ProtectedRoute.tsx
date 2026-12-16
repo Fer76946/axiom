@@ -4,7 +4,7 @@ import { useAuth } from "../contexts/useAuth";
 
 type ProtectedRouteProps = {
   children: ReactNode;
-  requiredRole?: "teacher" | "student";
+  requiredRole?: "teacher" | "student" | "member";
 };
 
 function ProtectedRoute({
@@ -16,6 +16,8 @@ function ProtectedRoute({
   if (loading) {
     return <p>Loading...</p>;
   }
+
+  if (requiredRole === "member") return studentSession || (user && profile?.role === "teacher") ? children : <Navigate to="/" replace />;
 
   if (requiredRole === "student") {
     return studentSession ? children : <Navigate to="/" replace />;

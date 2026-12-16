@@ -1,4 +1,7 @@
+import { ownProgressReports, sharingForClass, validateClassSharing } from "./classSharing.ts";
+import type { ClassSharing } from "./classSharing.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.2";
+import { bookSemester, classLeaderboards, validateGradebook, withGradebookRoster } from "./gradebook.ts";
 import {
   assessmentInput,
   generateAccessCode,
@@ -159,7 +162,45 @@ export function createHandler(fixedAction?: string) {
         return response({ token, expiresAt: result.expiresAt, student: result.student });
       }
 
-      if (action === "getStudentGrades" || action === "studentLogout") {
+      async function studentResults(studentId: string) {
+        const { data: row, error } = await db.from("students").select("id, name, subject, section, grades(grade)").eq("id", studentId).maybeSingle();
+        check(error);
+        if (!row) throw new HttpError(401, "Student session is no longer available.");
+        const { data: items, error: itemsError } = await db.from("assessments").select("*").eq("student_id", studentId).order("date", { ascending: false }).order("created_at", { ascending: false });
+        check(itemsError);
+        return { student: identity(row), overallGrade: row.grades?.[0]?.grade ?? null, assessments: (items ?? []).map(assessment), testsQuizzes: await studentTestsQuizzes(studentId) };
+      }
+      const sharingRow = (row: { subject: string; section: string; reports_enabled: boolean; leaderboard_enabled: boolean; leaderboard_count: number; revision: number }): ClassSharing => ({ subject: row.subject, section: row.section, reportsEnabled: row.reports_enabled, leaderboardEnabled: row.leaderboard_enabled, leaderboardCount: row.leaderboard_count, revision: row.revision });
+      async function readSharing(): Promise<ClassSharing[]> {
+        const results: ClassSharing[] = [];
+        for (let offset = 0; ; offset += 1000) {
+          const { data, error } = await db.from("class_sharing_settings").select("*").order("subject").order("section").range(offset, offset + 999);
+          check(error); results.push(...(data ?? []).map(sharingRow));
+          if ((data?.length ?? 0) < 1000) return results;
+        }
+      }
+      async function readBooks() {
+        const documents = [];
+        for (let offset = 0; ; offset += 1000) {
+          const { data, error } = await db.from("gradebooks").select("*").order("id").range(offset, offset + 999);
+          check(error);
+          documents.push(...(data ?? []).map(row => ({ id: row.id, data: row.data, title: row.title, term: row.term, revision: row.revision, updatedAt: row.updated_at })));
+          if ((data?.length ?? 0) < 1000) return documents;
+        }
+      }
+      async function sharingInfo(student: StudentIdentityRow) {
+        const settings = await readSharing();
+        const roster = await readRoster();
+        return { settings, progressReportsEnabled: sharingForClass(settings, student.subject ?? "", student.section ?? "").reportsEnabled,
+          leaderboardEnabled: settings.some(setting => setting.leaderboardEnabled && roster.some(item => item.subject === setting.subject && item.section === setting.section)) };
+      }
+      async function studentExperience(studentId: string) {
+        const grades = await studentResults(studentId);
+        const info = await sharingInfo(grades.student);
+        return { grades, progressReportsEnabled: info.progressReportsEnabled, leaderboardEnabled: info.leaderboardEnabled,
+          progressReports: info.progressReportsEnabled ? ownProgressReports(await readBooks(), grades.student, info.settings) : [] };
+      }
+      if (action === "getStudentGrades" || action === "getStudentExperience" || action === "getStudentSharing" || action === "studentLogout") {
         const tokenHash = await hashToken(validToken(body.studentToken));
         if (action === "studentLogout") {
           const { error } = await db.from("student_sessions").delete().eq(
@@ -182,25 +223,28 @@ export function createHandler(fixedAction?: string) {
             "Your student session has expired. Please sign in again.",
           );
         }
-        // Always resolve the student ID from the server-side token, never from the request body.
-        const { data: row, error } = await db.from("students").select(
-          "id, name, subject, section, access_code, grades(grade)",
-        ).eq("id", session.student_id).maybeSingle();
-        check(error);
-        if (!row) {
-          throw new HttpError(401, "Student session is no longer available.");
+        if (action === "getStudentExperience") return response(await studentExperience(session.student_id));
+        if (action === "getStudentSharing") {
+          const { data: student, error } = await db.from("students").select("id, name, subject, section").eq("id", session.student_id).maybeSingle();
+          check(error); if (!student) throw new HttpError(401, "Student session is no longer available.");
+          const info = await sharingInfo(student);
+          return response({ progressReportsEnabled: info.progressReportsEnabled, leaderboardEnabled: info.leaderboardEnabled });
         }
-        const { data: items, error: itemsError } = await db.from("assessments")
-          .select("*").eq("student_id", session.student_id).order("date", {
-            ascending: false,
-          }).order("created_at", { ascending: false });
-        check(itemsError);
-        return response({
-          student: identity(row),
-          overallGrade: row.grades?.[0]?.grade ?? null,
-          assessments: (items ?? []).map(assessment),
-          testsQuizzes: await studentTestsQuizzes(session.student_id),
-        });
+        return response(await studentResults(session.student_id));
+      }
+
+      async function leaderboardResults() {
+        if (body.semester !== "1" && body.semester !== "2") throw new HttpError(400, "Choose first or second semester.");
+        const settings = await readSharing();
+        if (!settings.some(item => item.leaderboardEnabled)) return [];
+        return classLeaderboards(await readBooks(), await readRoster(), body.semester, settings);
+      }
+      if (action === "getLeaderboards" && body.studentToken !== undefined) {
+        const tokenHash = await hashToken(validToken(body.studentToken));
+        const { data: session, error } = await db.from("student_sessions").select("student_id").eq("token_hash", tokenHash).gt("expires_at", new Date().toISOString()).maybeSingle();
+        check(error);
+        if (!session) throw new HttpError(401, "Your student session has expired. Please sign in again.");
+        return response(await leaderboardResults());
       }
 
       // Every remaining operation requires a verified Supabase teacher, even when JWT gateway checking is disabled.
@@ -219,6 +263,58 @@ export function createHandler(fixedAction?: string) {
       check(profileError);
       if (profile?.role !== "teacher") {
         throw new HttpError(403, "Teacher access required.");
+      }
+
+      if (action === "getLeaderboards") return response(await leaderboardResults());
+      if (action === "previewStudent") return response(await studentExperience(uuid(body.studentId)));
+      if (action === "getClassSharing") return response(await readSharing());
+      if (action === "saveClassSharing") {
+        let input;
+        try { input = validateClassSharing(body.settings); }
+        catch (error) { throw new HttpError(400, error instanceof Error ? error.message : "Invalid class sharing settings."); }
+        if (!(await readRoster(input.subject, input.section)).length) throw new HttpError(400, "This class is no longer in the roster.");
+        const { data, error } = await db.rpc("axiom_save_class_sharing", { p_subject: input.subject, p_section: input.section, p_revision: input.revision, p_reports: input.reportsEnabled, p_leaders: input.leaderboardEnabled, p_count: input.leaderboardCount });
+        if (error?.code === "40001" || error?.code === "23505") throw new HttpError(409, "Sharing settings changed in another tab. Reload settings before saving.");
+        check(error); return response(sharingRow(data));
+      }
+
+
+      if (action === "listGradebooks") {
+        const results = [];
+        for (let offset = 0; ; offset += 1000) {
+          const { data, error } = await db.from("gradebooks")
+            .select("id, title, term, revision, updated_at, semester:data->>semester, classSubject:data->>classSubject, classSection:data->>classSection").order("updated_at", { ascending: false }).order("id").range(offset, offset + 999);
+          check(error);
+          results.push(...(data ?? []).map(({ updated_at, ...row }) => ({ ...row, semester: bookSemester(row), updatedAt: updated_at })));
+          if ((data?.length ?? 0) < 1000) return response(results);
+        }
+      }
+      if (action === "getGradebook" || action === "saveGradebook" || action === "deleteGradebook") {
+        const id = uuid(body.id);
+        if (action === "deleteGradebook") {
+          const revision = testQuizRevision(body.revision);
+          const { data, error } = await db.from("gradebooks").delete().eq("id", id).eq("revision", revision).select("id");
+          check(error);
+          if (!data?.length) throw new HttpError(409, "This gradebook changed or was removed. Reload before deleting.");
+          return response({ success: true });
+        }
+        if (action === "saveGradebook") {
+          let input;
+          const roster = await readRoster();
+          try { input = validateGradebook(withGradebookRoster(body.data, roster)); }
+          catch (error) { throw new HttpError(400, error instanceof Error ? error.message : "Invalid gradebook."); }
+          const revision = body.revision === null ? null : testQuizRevision(body.revision);
+          const { data, error } = await db.rpc("axiom_save_gradebook", { p_id: id, p_revision: revision, p_data: input });
+          if (error?.code === "40001" || error?.code === "23505") {
+            throw new HttpError(409, "A newer version of this gradebook exists or it was removed. Your edits are still on screen. Reload to use the saved version.");
+          }
+          check(error);
+          return response({ id: data.id, title: data.title, term: data.term, revision: data.revision, updatedAt: data.updated_at, semester: bookSemester(data.data), classSubject: data.data.classSubject ?? "", classSection: data.data.classSection ?? "", data: data.data });
+        }
+        const { data, error } = await db.from("gradebooks").select("*").eq("id", id).maybeSingle();
+        check(error);
+        if (!data) throw new HttpError(404, "Gradebook not found.");
+        return response({ id: data.id, title: data.title, term: data.term, revision: data.revision, updatedAt: data.updated_at, semester: bookSemester(data.data), classSubject: data.data.classSubject ?? "", classSection: data.data.classSection ?? "", data: withGradebookRoster(data.data, await readRoster()) });
       }
 
       // Manual and CSV creation share validation, secure codes, and collision retries.

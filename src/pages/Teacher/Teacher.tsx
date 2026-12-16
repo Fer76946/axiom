@@ -1,3 +1,10 @@
+import StudentPreview from "../../components/StudentView/StudentPreview";
+import ClassSharingControls from "../../components/Students/ClassSharingControls";
+import { classSharingService, studentExperienceService } from "../../services";
+import type { StudentExperience } from "../../domain/types";
+import { Link } from "react-router-dom";
+import StudentName from "../../components/Students/StudentName";
+import { combinedStudentName, studentNameParts } from "../../domain/studentDisplay";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Student, StudentInput } from "../../domain/types";
 import { readChineseNamesPreference, rosterStudentName, saveChineseNamesPreference } from "../../domain/rosterNames";
@@ -10,7 +17,7 @@ import StudentCsvTools from "../../components/Students/StudentCsvTools";
 import AccessCode from "../../components/Students/AccessCode";
 import "./Teacher.css";
 const blankStudent: StudentInput = { name: "", subject: "", section: "" };
-function Teacher() {
+function Teacher({ studentsApi = studentsService, gradesApi = gradesService, preview = false, reportsHref = "/reports", sharingApi = classSharingService, previewStudent = studentExperienceService.preview }: { studentsApi?: typeof studentsService; gradesApi?: typeof gradesService; preview?: boolean; reportsHref?: string; sharingApi?: typeof classSharingService; previewStudent?: (id: string) => Promise<StudentExperience> }) {
   const editorPanel = useRef<HTMLElement>(null);
   const createPanel = useRef<HTMLElement>(null);
   const gradeReturn = useRef<{ x: number; y: number; studentId: string; restore: boolean } | null>(null);
@@ -22,6 +29,9 @@ function Teacher() {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showTestsQuizzes, setShowTestsQuizzes] = useState(false);
   const [form, setForm] = useState(blankStudent);
+  const [chineseName, setChineseName] = useState("");
+  const [editNames, setEditNames] = useState({ english: "", chinese: "" });
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const [createdStudent, setCreatedStudent] = useState<Student | null>(null);
   const [subjectFilter, setSubjectFilter] = useState("");
   const [sectionFilter, setSectionFilter] = useState("");
@@ -43,11 +53,11 @@ function Teacher() {
     null,
   );
   const reload = useCallback(async () => {
-    setStudents(await studentsService.getStudents());
-  }, []);
+    setStudents(await studentsApi.getStudents());
+  }, [studentsApi]);
   useEffect(() => {
     let active = true;
-    studentsService.getStudents().then((data) => {
+    studentsApi.getStudents().then((data) => {
       if (active) setStudents(data);
     }).catch((cause) => {
       if (active) setError(errorMessage(cause));
@@ -57,7 +67,7 @@ function Teacher() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [studentsApi]);
   async function mutate(work: () => Promise<unknown>, success: string) {
     setBusy(true);
     setError("");
@@ -88,7 +98,7 @@ function Teacher() {
   function resetCode(student: Student) {
     if (!window.confirm(`Reset the access code for ${displayName(student)}? Their current code will stop working for new sign-ins.`)) return;
     void mutate(async () => {
-      const { accessCode } = await studentsService.resetStudentAccessCode(student.id);
+      const { accessCode } = await studentsApi.resetStudentAccessCode(student.id);
       // Update displayed/copyable codes even if the subsequent roster reload fails.
       setStudents(current => current.map(item => item.id === student.id ? { ...item, accessCode } : item));
       setCreatedStudent(current => current?.id === student.id ? { ...current, accessCode } : current);
@@ -98,9 +108,10 @@ function Teacher() {
   function create(event: React.FormEvent) {
     event.preventDefault();
     void mutate(async () => {
-      const student = await studentsService.createStudent(form);
+      const student = await studentsApi.createStudent({ ...form, name: combinedStudentName(form.name, chineseName) });
       setCreatedStudent(student);
       setForm(blankStudent);
+      setChineseName("");
       setShowCreateForm(false);
     }, "Student created.");
   }
@@ -119,7 +130,7 @@ function Teacher() {
     event.preventDefault();
     if (!editor) return;
     const value = editor;
-    if (value.kind === "name" && !value.name.trim()) {
+    if (value.kind === "name" && !editNames.english.trim()) {
       setError("Enter a student name.");
       return;
     }
@@ -133,15 +144,15 @@ function Teacher() {
     }
     const saved = await mutate(async () => {
       if (value.kind === "grade") {
-        await gradesService.updateOverallGrade(
+        await gradesApi.updateOverallGrade(
           value.studentId,
           Number(value.grade),
         );
       } else if (value.kind === "name") {
-        const updated = await studentsService.updateStudentName(value.studentId, value.name);
+        const updated = await studentsApi.updateStudentName(value.studentId, combinedStudentName(editNames.english, editNames.chinese));
         setAssessmentStudent(current => current?.id === updated.id ? updated : current);
         setCreatedStudent(current => current?.id === updated.id ? updated : current);
-      } else {await studentsService.updateStudentClass(
+      } else {await studentsApi.updateStudentClass(
           value.studentId,
           value.subject,
           value.section,
@@ -231,16 +242,16 @@ function Teacher() {
           + Create Student
         </button>
       </div>
-      <StudentCsvTools
+      {!preview && <StudentCsvTools
         students={students}
         disabled={busy || loading}
         subject={subjectFilter}
         section={sectionFilter}
         onBusyChange={setBusy}
         onChanged={reload}
-      />
+      />}
       <div className="student-actions">
-        <button disabled={busy || loading} onClick={() => setShowTestsQuizzes(true)}>Tests &amp; Quizzes</button>
+        {!preview && <button disabled={busy || loading} onClick={() => setShowTestsQuizzes(true)}>Tests &amp; Quizzes</button>}<Link className="gb-roster-link" to={reportsHref}>Reports</Link>
       </div>
       {showTestsQuizzes && <Suspense fallback={<p role="status">Loading Tests &amp; Quizzes…</p>}><TestsQuizzesManager
         students={students}
@@ -279,11 +290,11 @@ function Teacher() {
           </div>
           <form className="create-student-form" onSubmit={create}>
             <fieldset disabled={busy}>
-              {(["name", "subject", "section"] as const).map((key) => (
+              <label>English name<input required maxLength={120} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
+              <label>Chinese name (optional)<input maxLength={120} lang="zh" placeholder="Optional" value={chineseName} onChange={event => setChineseName(event.target.value)} /></label>
+              {(["subject", "section"] as const).map((key) => (
                 <label key={key}>
-                  {key === "name"
-                    ? "Student Name"
-                    : key === "subject"
+                  {key === "subject"
                     ? "Subject"
                     : "Section / Class"}
                   <input
@@ -311,6 +322,8 @@ function Teacher() {
           </button>
         </div>
       )}
+      <ClassSharingControls students={students} service={sharingApi} />
+      {previewId && <StudentPreview studentId={previewId} load={previewStudent} leaderboardsHref={preview ? "/gradebook-preview?view=leaders" : "/leaderboards"} onClose={() => setPreviewId(null)} />}
       <section className="students-card">
         <div className="section-heading">
           <div>
@@ -433,7 +446,7 @@ function Teacher() {
                 <tbody>
                   {visible.map((student) => (
                     <tr key={student.id} role="row">
-                      <th scope="row" role="rowheader">{displayName(student)}</th>
+                      <th scope="row" role="rowheader"><StudentName name={student.name} showChinese={showChineseNames} /></th>
                       <td data-label="Subject" role="cell">
                         {student.subject || "Unassigned"}
                       </td>
@@ -458,7 +471,7 @@ function Teacher() {
                         </td>
                       )}
                       <td data-label="Actions" role="cell">
-                        <div className="student-actions">
+                        <div className="student-actions"><button disabled={busy} aria-label={`Preview student view for ${displayName(student)}`} onClick={() => setPreviewId(student.id)}>Preview student view</button>
                           <button
                             disabled={busy}
                             onClick={() => void copyCode(student)}
@@ -475,14 +488,14 @@ function Teacher() {
                           <button
                             disabled={busy}
                             aria-label={`Edit name for ${displayName(student)}`}
-                            onClick={() => setEditor({
+                            onClick={() => { setEditNames(studentNameParts(student.name)); setEditor({
                               studentId: student.id,
                               kind: "name",
                               name: student.name,
                               grade: "",
                               subject: "",
                               section: "",
-                            })}
+                            }); }}
                           >
                             Edit Name
                           </button>
@@ -510,7 +523,7 @@ function Teacher() {
                             Grade
                           </button>
                           <button
-                            disabled={busy}
+                            disabled={busy || preview}
                             onClick={() => setAssessmentStudent(student)}
                           >
                             Tests &amp; Quizzes
@@ -525,7 +538,7 @@ function Teacher() {
                                 )
                               ) {
                                 void mutate(async () => {
-                                  await studentsService.deleteStudent(
+                                  await studentsApi.deleteStudent(
                                     student.id,
                                   );
                                   if (
@@ -582,14 +595,10 @@ function Teacher() {
                   </label>
                 )
                 : editor.kind === "name" ? (
-                  <label>
-                    Student name (English and/or Chinese)<input
-                      required
-                      maxLength={120}
-                      value={editor.name}
-                      onChange={event => setEditor({ ...editor, name: event.target.value })}
-                    />
-                  </label>
+                  <>
+                    <label>English name<input required maxLength={120} value={editNames.english} onChange={event => setEditNames({ ...editNames, english: event.target.value })} /></label>
+                    <label>Chinese name (optional)<input maxLength={120} lang="zh" placeholder="Optional" value={editNames.chinese} onChange={event => setEditNames({ ...editNames, chinese: event.target.value })} /></label>
+                  </>
                 ) : (
                   <>
                     <label>

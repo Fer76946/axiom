@@ -53,6 +53,9 @@ React Router defines the active navigation:
 | `/` | Student and teacher sign-in; restored sessions redirect to their dashboard |
 | `/grades` | Student results, requiring a student session |
 | `/teacher` | Teacher dashboard, requiring a teacher profile |
+| `/leaderboards` | Name-only class leaders for signed-in students and teachers |
+| `/reports` | Teacher-only saved gradebook reports and printing |
+| `/gradebook` | Independent teacher gradebooks with a score grid and calculated averages |
 | `/login` | Compatibility redirect to `/` |
 | Other paths | Redirect to `/` |
 
@@ -64,7 +67,7 @@ The classroom model has these limits:
 
 - Verified teachers share the roster. Per-teacher and per-school ownership are not implemented.
 - Each student has one subject/class assignment.
-- Teachers enter overall grades independently of assessment scores. There is no automatic weighting or aggregation.
+- Teachers enter the existing student-facing overall grades independently of assessment scores. The separate [Gradebook](gradebook.md) workspace calculates its own averages without changing those results.
 - The learning and arcade pages are outside the active application experience.
 
 See [student management](student-management.md) for supported classroom workflows and [testing](testing.md) for verification coverage.

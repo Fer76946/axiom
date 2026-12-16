@@ -1,4 +1,7 @@
+import type { ClassSharing } from "../../domain/classSharing";
+import type { StudentExperience } from "../../domain/types";
 import { supabase } from "../../lib/supabase";
+import type { ClassLeaders, Semester, GradebookData, GradebookDocument, GradebookSummary } from "../../domain/gradebook";
 import { getStudentBrowserId, StudentLoginCooldownError } from "../studentLogin";
 import type {
   Assessment,
@@ -43,6 +46,17 @@ const api = <T>(action: string, input: object = {}) =>
   invoke<T>("axiom-api", { action, ...input });
 
 export const provider = {
+  getClassSharing: () => api<ClassSharing[]>("getClassSharing"),
+  saveClassSharing: (settings: ClassSharing) => api<ClassSharing>("saveClassSharing", { settings }),
+  getStudentExperience: (studentToken: string) => api<StudentExperience>("getStudentExperience", { studentToken }),
+  getStudentSharing: (studentToken: string) => api<{ progressReportsEnabled: boolean; leaderboardEnabled: boolean }>("getStudentSharing", { studentToken }),
+  previewStudent: (studentId: string) => api<StudentExperience>("previewStudent", { studentId }),
+  getLeaderboards: (semester: Semester, studentToken?: string) => api<ClassLeaders[]>("getLeaderboards", { semester, ...(studentToken ? { studentToken } : {}) }),
+  listGradebooks: () => api<GradebookSummary[]>("listGradebooks"),
+  getGradebook: (id: string) => api<GradebookDocument>("getGradebook", { id }),
+  saveGradebook: (id: string, revision: number | null, data: GradebookData) =>
+    api<GradebookDocument>("saveGradebook", { id, revision, data }),
+  deleteGradebook: (id: string, revision: number) => api<{ success: boolean }>("deleteGradebook", { id, revision }),
   async getTeacherSession(): Promise<TeacherSession> {
     const { data, error } = await supabase.auth.getSession();
     if (error) throw error;

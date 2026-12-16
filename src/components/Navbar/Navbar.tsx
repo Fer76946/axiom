@@ -1,9 +1,9 @@
-import { useState } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import ThemeToggle from "../ThemeToggle/ThemeToggle";
 import { useAuth } from "../../contexts/useAuth";
 import "./Navbar.css";
-import { errorMessage } from "../../services";
+import { errorMessage, studentExperienceService } from "../../services";
 
 type NavbarProps = {
   isDarkMode: boolean;
@@ -16,6 +16,15 @@ function Navbar({ isDarkMode, onThemeToggle }: NavbarProps) {
   } = useAuth();
   const hasSession = !!studentSession || (!!user && profile?.role === "teacher");
   const navigate = useNavigate();
+  const location = useLocation();
+  const [studentBoards, setStudentBoards] = useState<{ token: string; enabled: boolean } | null>(null);
+  const studentToken = studentSession?.token;
+  useEffect(() => {
+    if (!studentToken) return;
+    let active = true;
+    studentExperienceService.sharing(studentToken).then(result => { if (active) setStudentBoards({ token: studentToken, enabled: result.leaderboardEnabled }); }).catch(() => { if (active) setStudentBoards({ token: studentToken, enabled: false }); });
+    return () => { active = false; };
+  }, [studentToken, location.pathname]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function handleLogout() {
@@ -48,6 +57,13 @@ function Navbar({ isDarkMode, onThemeToggle }: NavbarProps) {
             Grades
           </NavLink>
 
+          {((studentToken && studentBoards?.token === studentToken && studentBoards.enabled) || profile?.role === "teacher") && <NavLink className={({ isActive }) => `navbar__link ${isActive ? "navbar__link--active" : ""}`} to="/leaderboards">Leader Boards</NavLink>}
+          {profile?.role === "teacher" && (
+            <NavLink
+              className={({ isActive }) => `navbar__link ${isActive ? "navbar__link--active" : ""}`}
+              to="/gradebook"
+            >Gradebook</NavLink>
+          )}
           {profile?.role === "teacher" && (
             <NavLink
               className={({ isActive }) =>

@@ -1,0 +1,14 @@
+.leaderboards-page { display: grid; gap: 26px; }
+.leaderboards-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px; }
+.leaderboards-heading h1 { margin: 0; }
+.leaderboards-heading p:not(.eyebrow) { color: var(--color-text-secondary); }
+.leaderboards-heading label { display: grid; gap: 6px; }
+.leaderboards-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 20px; }
+.leaderboard-card { border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface); padding: 24px; }
+.leaderboard-card h2 { margin: 0; font-size: 1.6rem; }
+.leaderboard-card ol { list-style: none; margin: 24px 0 0; padding: 0; }
+.leaderboard-card li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--color-border); }
+.leader-rank { display: grid; place-items: center; min-width: 36px; height: 36px; border-radius: 50%; background: var(--color-surface-secondary); font-weight: 700; }
+.leader-rank-1 { background: #fff1bf; color: #72500c; }
+.leader-rank-2 { background: #e8edf5; color: #42526d; }
+.leader-rank-3 { background: #f7e2d2; color: #804b2b; }

@@ -283,3 +283,6 @@ fieldset {
 .skip-link:focus {
   transform: translateY(0);
 }
+.student-name-lines { display: inline-flex; flex-direction: column; gap: 3px; text-align: left; overflow-wrap: anywhere; }
+.student-name-lines > strong { font-weight: 600; }
+.student-name-lines > span { color: var(--color-text-secondary); font-size: .85em; font-weight: 400; }

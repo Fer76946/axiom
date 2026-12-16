@@ -725,3 +725,163 @@ Deno.test("code reset rejects non-teachers and malformed student IDs before any 
     assert(!calls.some(call => call.url.includes("/students")));
   });
 });
+
+Deno.test("every gradebook operation rejects visitors and non-teachers before accessing data", async () => {
+  for (const action of ["listGradebooks", "getGradebook", "saveGradebook", "deleteGradebook"]) {
+    await withDatabase(async calls => {
+      assert((await createHandler()(request({ action, id: studentA }))).status === 401);
+      assert(!calls.some(call => call.url.includes("gradebook")));
+    });
+    await withDatabase(async calls => {
+      assert((await createHandler()(request({ action, id: studentA }, "teacher"))).status === 403);
+      assert(!calls.some(call => call.url.includes("gradebook")));
+    }, { "/profiles": { role: "student" } });
+  }
+});
+Deno.test("gradebook saves allowlist data, preserve zero and use atomic revision checks without mutating the roster or existing grades", async () => {
+  const { emptyGradebook } = await import("./gradebook.ts");
+  const data = emptyGradebook();
+  data.students = [{ id: studentA, name: "Andrew", section: "6A" }];
+  data.assignments = [{ id: studentB, title: "Quiz", categoryId: "quizzes", maxScore: 10, date: "2026-12-16" }];
+  data.scores = { [studentA]: { [studentB]: 0 } };
+  await withDatabase(async calls => {
+    const result = await createHandler()(request({ action: "saveGradebook", id: studentA, revision: 3, data: { ...data, accessCode: "ignored" } }, "teacher"));
+    assert(result.status === 200);
+    const call = calls.find(call => call.url.includes("/rpc/axiom_save_gradebook"));
+    assert(call);
+    const body = JSON.parse(call.body);
+    assert(body.p_revision === 3 && body.p_data.scores[studentA][studentB] === 0 && !("accessCode" in body.p_data));
+    assert(!calls.some(call => /\/(students|grades|assessments|tests_quizzes)(\?|$)/.test(call.url) && call.method !== "GET"));
+  }, { "/students": [row], "/rpc/axiom_save_gradebook": { id: studentA, title: data.title, term: "", revision: 4, updated_at: "2026-12-16", data } });
+  await withDatabase(async calls => {
+    const result = await createHandler()(request({ action: "saveGradebook", id: studentA, revision: null, data: { ...data, scores: { [studentA]: { [studentB]: 11 } } } }, "teacher"));
+    assert(result.status === 400);
+    assert(!calls.some(call => call.url.includes("/rpc/axiom_save_gradebook")));
+  }, { "/students": [row] });
+  await withDatabase(async () => {
+    const result = await createHandler()(request({ action: "saveGradebook", id: studentA, revision: 3, data }, "teacher"));
+    assert(result.status === 409);
+  }, { "/students": [row], "/rpc/axiom_save_gradebook": new Response(JSON.stringify({ code: "40001", message: "stale" }), { status: 400, headers: { "Content-Type": "application/json" } }) });
+});
+Deno.test("gradebook reads report not found and deletion requires the current revision", async () => {
+  await withDatabase(async () => {
+    assert((await createHandler()(request({ action: "getGradebook", id: studentA }, "teacher"))).status === 404);
+  });
+  await withDatabase(async calls => {
+    const response = await createHandler()(request({ action: "deleteGradebook", id: studentA, revision: 4 }, "teacher"));
+    assert(response.status === 409);
+    const call = calls.find(call => call.url.includes("/gradebooks"));
+    assert(call?.method === "DELETE" && call.url.includes("revision=eq.4") && call.url.includes(`id=eq.${studentA}`));
+  }, { "/gradebooks": [] });
+});
+
+Deno.test("gradebook loads hydrate current roster and saves ignore supplied student names", async () => {
+  const { emptyGradebook } = await import("./gradebook.ts");
+  const data = emptyGradebook();
+  data.students = [{ id: studentA, name: "Old name", section: "old" }];
+  const current = [{ ...row, name: "Current name", section: "6B" }, { ...row, id: studentB, name: "New student" }];
+  await withDatabase(async () => {
+    const result = await createHandler()(request({ action: "getGradebook", id: studentA }, "teacher"));
+    assert(result.status === 200);
+    const saved = await result.json();
+    assert(saved.data.students.length === 2 && saved.data.students[0].name === "Current name");
+    assert(saved.data.students[0].section === "6B" && !("access_code" in saved.data.students[0]));
+  }, { "/students": current, "/gradebooks": { id: studentA, revision: 1, title: data.title, data } });
+  await withDatabase(async calls => {
+    const result = await createHandler()(request({ action: "saveGradebook", id: studentA, revision: 1, data }, "teacher"));
+    assert(result.status === 200);
+    const payload = JSON.parse(calls.find(call => call.url.includes("/rpc/axiom_save_gradebook"))!.body);
+    assert(payload.p_data.students.length === 2 && payload.p_data.students[0].name === "Current name");
+  }, { "/students": current, "/rpc/axiom_save_gradebook": { id: studentA, revision: 2, title: data.title, data } });
+});
+
+Deno.test("leaderboards allow signed-in students and teachers, returning only class labels, names and ranks", async () => {
+  const { emptyGradebook } = await import("./gradebook.ts");
+  const data = emptyGradebook(); data.classSubject = "Science"; data.classSection = "6A";
+  data.assignments = [{ id: "quiz", title: "Quiz", date: "2026-12-16", maxScore: 10, categoryId: "quizzes" }];
+  data.scores = { [studentA]: { quiz: 7 }, [studentB]: { quiz: 9 } };
+  const overrides = { "/class_sharing_settings": [{ subject: "Science", section: "6A", reports_enabled: false, leaderboard_enabled: true, leaderboard_count: 3, revision: 1 }], "/students": [row, { ...row, id: studentB, name: "Andrew" }], "/gradebooks": [{ id: studentA, title: data.title, term: data.term, revision: 1, updated_at: "2026-12-16", data }] };
+  for (const teacher of [false, true]) await withDatabase(async calls => {
+    const result = await createHandler()(request({ action: "getLeaderboards", semester: "1", ...(teacher ? {} : { studentToken: token }), studentId: studentB }, teacher ? "teacher" : undefined));
+    assert(result.status === 200);
+    const leaders = await result.json();
+    assert(leaders[0].students[0].name === "Andrew" && leaders[0].students.length === 2);
+    assert(Object.keys(leaders[0].students[0]).sort().join() === "name,rank");
+    assert(!/score|percent|accessCode|studentId|token/i.test(JSON.stringify(leaders)));
+    if (!teacher) assert(calls.some(call => call.url.includes("student_sessions") && call.url.includes("expires_at=gt.")));
+  }, overrides);
+});
+Deno.test("leaderboards reject visitors, expired student sessions and non-teacher Auth identities", async () => {
+  await withDatabase(async calls => {
+    assert((await createHandler()(request({ action: "getLeaderboards", semester: "1" }))).status === 401);
+    assert(!calls.some(call => call.url.includes("gradebooks")));
+  });
+  await withDatabase(async calls => {
+    assert((await createHandler()(request({ action: "getLeaderboards", semester: "1", studentToken: token }))).status === 401);
+    assert(!calls.some(call => call.url.includes("gradebooks")));
+  }, { "/student_sessions": null });
+  await withDatabase(async calls => {
+    assert((await createHandler()(request({ action: "getLeaderboards", semester: "1" }, "student"))).status === 403);
+    assert(!calls.some(call => call.url.includes("gradebooks")));
+  }, { "/profiles": { role: "student" } });
+});
+
+Deno.test("sharing controls and student previews are teacher-only", async () => {
+  for (const action of ["getClassSharing", "saveClassSharing", "previewStudent"]) {
+    await withDatabase(async calls => {
+      assert((await createHandler()(request({ action, studentToken: token, studentId: studentA }))).status === 401);
+      assert(!calls.some(call => call.url.includes("class_sharing_settings") || call.url.includes("gradebooks")));
+    });
+    await withDatabase(async () => {
+      assert((await createHandler()(request({ action, studentId: studentA }, "not-teacher"))).status === 403);
+    }, { "/profiles": { role: "student" } });
+  }
+});
+Deno.test("sharing defaults off and disabled student reports never load gradebooks", async () => {
+  await withDatabase(async calls => {
+    const result = await createHandler()(request({ action: "getStudentExperience", studentToken: token, studentId: studentB }));
+    assert(result.status === 200);
+    const value = await result.json();
+    assert(value.grades.student.id === studentA && value.progressReportsEnabled === false && value.leaderboardEnabled === false);
+    assert(value.progressReports.length === 0 && !calls.some(call => call.url.includes("/gradebooks")));
+  }, { "/class_sharing_settings": [], "/students": ({ url }: { url: string }) => url.includes("id=eq.") ? row : [row] });
+  await withDatabase(async calls => {
+    const result = await createHandler()(request({ action: "getLeaderboards", semester: "1", studentToken: token }));
+    assert(result.status === 200 && (await result.json()).length === 0);
+    assert(!calls.some(call => call.url.includes("/gradebooks")));
+  }, { "/class_sharing_settings": [] });
+});
+Deno.test("student experience resolves identity from token and returns only own shared score rows", async () => {
+  const { emptyGradebook } = await import("./gradebook.ts");
+  const data = emptyGradebook(); data.students = [row, { ...row, id: studentB, name: "Other student" }];
+  data.assignments = [{ id: "quiz", title: "Quiz", date: "2026-12-16", maxScore: 10, categoryId: "quizzes" }];
+  data.scores = { [studentA]: { quiz: 7 }, [studentB]: { quiz: 9 } };
+  const overrides = {
+    "/class_sharing_settings": [{ subject: "Science", section: "6A", reports_enabled: true, leaderboard_enabled: false, leaderboard_count: 1, revision: 1 }],
+    "/students": ({ url }: { url: string }) => url.includes("id=eq.") ? row : [row, { ...row, id: studentB, name: "Other student" }],
+    "/gradebooks": [{ id: studentA, title: data.title, term: data.term, revision: 1, updated_at: "2026-12-16", data }],
+  };
+  await withDatabase(async () => {
+    const result = await createHandler()(request({ action: "getStudentExperience", studentToken: token, studentId: studentB }));
+    assert(result.status === 200); const value = await result.json();
+    assert(value.progressReportsEnabled && value.progressReports[0].data.students.length === 1);
+    assert(Object.keys(value.progressReports[0].data.scores).join() === studentA);
+    assert(!JSON.stringify(value).includes("Other student") && !JSON.stringify(value).includes("access_code"));
+  }, overrides);
+  await withDatabase(async () => {
+    const result = await createHandler()(request({ action: "getStudentExperience", studentToken: token }));
+    assert(result.status === 401);
+  }, { ...overrides, "/student_sessions": null });
+});
+Deno.test("teacher sharing save validates booleans and count and uses revision-checked RPC", async () => {
+  const settings = { subject: "Science", section: "6A", reportsEnabled: true, leaderboardEnabled: true, leaderboardCount: 1, revision: null };
+  await withDatabase(async calls => {
+    assert((await createHandler()(request({ action: "saveClassSharing", settings }, "teacher"))).status === 200);
+    const payload = JSON.parse(calls.find(call => call.url.includes("axiom_save_class_sharing"))!.body);
+    assert(payload.p_count === 1 && payload.p_reports === true && payload.p_revision === null);
+  }, { "/students": [row], "/rpc/axiom_save_class_sharing": { subject: "Science", section: "6A", reports_enabled: true, leaderboard_enabled: true, leaderboard_count: 1, revision: 1 } });
+  await withDatabase(async calls => {
+    assert((await createHandler()(request({ action: "saveClassSharing", settings: { ...settings, leaderboardCount: 0 } }, "teacher"))).status === 400);
+    assert(!calls.some(call => call.url.includes("axiom_save_class_sharing")));
+  });
+});

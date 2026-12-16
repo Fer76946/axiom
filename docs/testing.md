@@ -40,11 +40,16 @@ Run SQL scenarios only against a disposable or staging database with the applica
 ```sh
 psql -v ON_ERROR_STOP=1 -f supabase/tests/tests_quizzes_test.sql
 psql -v ON_ERROR_STOP=1 -f supabase/tests/browser_login_limits_test.sql
+psql -v ON_ERROR_STOP=1 -f supabase/tests/gradebooks_test.sql
+psql -v ON_ERROR_STOP=1 -f supabase/tests/gradebook_semesters_test.sql
+psql -v ON_ERROR_STOP=1 -f supabase/tests/class_sharing_test.sql
 ```
 
 Both scripts wrap fixture changes in transactions and roll them back. The test/quiz script checks creation retries, zero versus ungraded scores, stale edits, score bounds, and class eligibility. The browser-limit script checks the tenth-failure boundary, rolling expiry, cooldown duration, browser isolation, reset after success, session lifetime, rollback after session-insert failure, grants, and cleanup.
 
 The browser-limit migration and scenarios have also passed in an isolated embedded PostgreSQL runtime. That check used a minimal fixture schema and serial execution; it does not establish compatibility with a hosted database or row-lock behavior across simultaneous connections.
+
+The gradebook migration and SQL scenarios also pass in isolated embedded PostgreSQL. They check generated summaries, revision advances, stale saves/deletes, duplicate creation, prevention of deleted-book resurrection, and browser grants. Headless Chrome checks with mocked Supabase responses cover teacher navigation, gradebook creation, automatic roster population and updates, subject/class filtering, assignment creation, keyboard score entry, total-points and weighted calculations, zero/excused scores, invalid input rejection, save/reload, and mobile layout. These checks do not verify the hosted deployment.
 
 ## Staging and release checks
 
@@ -63,3 +68,11 @@ Automated tests do not establish hosted migration state, Auth delivery, actual n
 - **Interface**: Check desktop, tablet, and phone layouts, table scrolling, student-first mobile login, navigation, keyboard focus, reduced motion, and both themes.
 
 See [deployment](deployment.md) for release ordering and the remaining browser-limit rollout steps.
+
+## Current local workspace checks
+
+The client suite covers optional bilingual names, A/B/C/D grading, report category totals, class scope, semester inference, and name-only leaderboards. The server suite checks signed-in student/teacher leaderboard access and ensures visitors, expired sessions, and non-teacher Auth identities cannot read results. Student leaderboard responses contain no grades or credentials.
+
+The local sample browser workflow checks create/edit names with optional Chinese, independent class/semester saves, Undo/Redo buttons and Ctrl+Z/Ctrl+Shift+Z, report printing, and name-only top-three lists. All four sample views fit a 375-pixel phone viewport. Two A4 sample PDFs (student breakdown and class summary) were generated and visually reviewed, including Chinese text and multi-page category tables. Browser tests use only synthetic in-memory records and verify zero backend function requests.
+
+Sharing checks cover default-off behavior, class-specific count bounds and publication, teacher-only settings/preview endpoints, rejection of expired or forged student sessions, own-only report projection, stale settings writes, and revocation on the next student load. Browser checks enable sharing for one sample class, show a single leaderboard name, inspect the teacher's student preview and shared student reports, then disable sharing and confirm reports disappear. All sample checks assert zero backend requests and mobile page-width fit. The sharing migration and SQL constraints pass in isolated embedded PostgreSQL; the hosted database is unchanged.

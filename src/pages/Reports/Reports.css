@@ -1,0 +1,33 @@
+.reports-page { display: grid; gap: 24px; }
+.reports-controls h1 { margin: 0; }
+.reports-controls > p { color: var(--color-text-secondary); }
+.report-selectors { display: flex; gap: 14px; align-items: end; flex-wrap: wrap; margin: 20px 0 12px; }
+.report-selectors label { display: grid; gap: 6px; max-width: 320px; flex: 1 1 170px; }
+.report-output { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; padding: 32px; overflow: auto; }
+.report-heading { display: flex; align-items: start; justify-content: space-between; gap: 20px; }
+.report-heading h2 { margin: 10px 0; font-size: 1.7rem; }
+.report-heading p, .report-meta { font-size: .8rem; color: var(--color-text-secondary); }
+.report-overall { display: grid; text-align: right; gap: 5px; }
+.report-overall strong { font-size: 1.8rem; }
+.report-overall span { font-size: 1.5rem; font-weight: 700; color: var(--color-accent-text); }
+.report-output table { border-collapse: collapse; width: 100%; margin: 24px 0; font-size: .82rem; }
+.report-output th, .report-output td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
+.report-output thead, .report-output tfoot { border-block: 2px solid var(--color-border-strong); }
+@media (max-width: 600px) { .report-output { padding: 16px; } .report-heading { flex-wrap: wrap; } .report-output th, .report-output td { padding: 8px 4px; font-size: .72rem; } }
+@media print {
+  @page { size: A4; margin: 14mm; }
+  body:has(.report-output) { color: #111; background: #fff; }
+  body:has(.report-output) .navbar, body:has(.report-output) .skip-link, body:has(.report-output) .reports-controls, body:has(.report-output) .preview-navigation, body:has(.report-output) .preview-notice { display: none !important; }
+  body:has(.report-output) .main-layout__content { width: 100%; padding: 0; margin: 0; max-width: none; }
+  .report-output { padding: 0; overflow: visible; border: 0; border-radius: 0; color: #111; background: #fff; }
+  .report-output * { color: #111 !important; }
+  .report-output thead { display: table-header-group; }
+  .report-output tr { break-inside: avoid; }
+  .report-output h3 { break-after: avoid; }
+  .report-output table { font-size: 9pt; }
+}
+@media print {
+  body:has(.report-output) .student-view > .grades-heading, body:has(.report-output) .student-view > .grades-grid, body:has(.report-output) .student-extras, body:has(.report-output) .student-preview-header, body:has(.report-output) .sample-student-controls { display: none !important; }
+  body:has(dialog[open] .report-output) .teacher-page > :not(dialog) { display: none !important; }
+  dialog.student-preview-dialog:has(.report-output) { position: static; width: 100%; max-height: none; padding: 0; margin: 0; overflow: visible; border: 0; background: #fff; }
+}
