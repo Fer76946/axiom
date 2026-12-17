@@ -443,3 +443,11 @@
 @media (max-width: 600px) { .class-sharing-card { padding: 16px; } .class-sharing-row > strong { width: 100%; } .class-sharing-row fieldset { width: 100%; } .sharing-count input { font-size: 16px; } }
 .class-sharing-row .sharing-switch { min-height: 44px; }
 .sample-student-controls label { display: grid; gap: 6px; max-width: 420px; }
+
+.main-layout__content:has(.teacher-page) { width: calc(100% - 32px); max-width: none; padding-top: 28px; }
+.student-table-wrapper { min-height: 65dvh; max-height: 120dvh; resize: vertical; overflow: auto; }
+.student-table thead th { position: sticky; top: 0; z-index: 2; background: var(--color-surface-secondary); }
+@media (max-width: 780px) {
+  .main-layout__content:has(.teacher-page) { width: calc(100% - 24px); }
+  .student-table-wrapper { min-height: 75dvh; max-height: none; }
+}

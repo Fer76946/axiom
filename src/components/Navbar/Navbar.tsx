@@ -57,7 +57,7 @@ function Navbar({ isDarkMode, onThemeToggle }: NavbarProps) {
             Grades
           </NavLink>
 
-          {((studentToken && studentBoards?.token === studentToken && studentBoards.enabled) || profile?.role === "teacher") && <NavLink className={({ isActive }) => `navbar__link ${isActive ? "navbar__link--active" : ""}`} to="/leaderboards">Leader Boards</NavLink>}
+          {((studentToken && studentBoards?.token === studentToken && studentBoards.enabled) || profile?.role === "teacher") && <NavLink className={({ isActive }) => `navbar__link ${isActive ? "navbar__link--active" : ""}`} to="/leaderboards">Leaderboards</NavLink>}
           {profile?.role === "teacher" && (
             <NavLink
               className={({ isActive }) => `navbar__link ${isActive ? "navbar__link--active" : ""}`}

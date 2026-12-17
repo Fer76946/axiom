@@ -10,7 +10,7 @@ Use **Reports** in the Teacher dashboard to print or save a PDF of an individual
 
 ## Student sharing and student view
 
-Each class has default-off switches for progress reports and leaderboard publication, plus its own leaderboard size. Configure these in **Student sharing**, then save the class settings. Only enabled class boards are published; only that student's report rows are shared. Use **Preview student view** on a student's row to inspect the current learner experience without signing the teacher out. Copy the existing access code and sign in from a private window to test actual student login.
+Each class has default-off switches for progress reports and leaderboard publication, plus its own leaderboard size. Open **Advanced settings** to configure these in **Student sharing**, then save the class settings. Only enabled class boards are published; only that student's report rows are shared. Use **Preview student view** on a student's row to inspect the current learner experience without signing the teacher out. Copy the existing access code and sign in from a private window to test actual student login.
 
 ## Find and edit students
 

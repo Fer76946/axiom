@@ -28,7 +28,7 @@ function App() {
               </ProtectedRoute>
             }
           />
-          <Route path="/leaderboards" element={<ProtectedRoute requiredRole="member"><Suspense fallback={<p>Loading Leader Boards…</p>}><Leaderboards /></Suspense></ProtectedRoute>} />
+          <Route path="/leaderboards" element={<ProtectedRoute requiredRole="member"><Suspense fallback={<p>Loading Leaderboards…</p>}><Leaderboards /></Suspense></ProtectedRoute>} />
           <Route path="/reports" element={<ProtectedRoute requiredRole="teacher"><Suspense fallback={<p>Loading reports…</p>}><Reports /></Suspense></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
           <Route path="/gradebook" element={

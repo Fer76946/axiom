@@ -31,6 +31,7 @@ function Teacher({ studentsApi = studentsService, gradesApi = gradesService, pre
   const [form, setForm] = useState(blankStudent);
   const [chineseName, setChineseName] = useState("");
   const [editNames, setEditNames] = useState({ english: "", chinese: "" });
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [createdStudent, setCreatedStudent] = useState<Student | null>(null);
   const [subjectFilter, setSubjectFilter] = useState("");
@@ -251,7 +252,7 @@ function Teacher({ studentsApi = studentsService, gradesApi = gradesService, pre
         onChanged={reload}
       />}
       <div className="student-actions">
-        {!preview && <button disabled={busy || loading} onClick={() => setShowTestsQuizzes(true)}>Tests &amp; Quizzes</button>}<Link className="gb-roster-link" to={reportsHref}>Reports</Link>
+        {!preview && <button disabled={busy || loading} onClick={() => setShowTestsQuizzes(true)}>Tests &amp; Quizzes</button>}<Link className="gb-roster-link" to={reportsHref}>Reports</Link><button aria-expanded={showAdvanced} aria-controls="teacher-advanced-settings" onClick={() => setShowAdvanced(value => !value)}>Advanced settings</button>
       </div>
       {showTestsQuizzes && <Suspense fallback={<p role="status">Loading Tests &amp; Quizzes…</p>}><TestsQuizzesManager
         students={students}
@@ -322,7 +323,7 @@ function Teacher({ studentsApi = studentsService, gradesApi = gradesService, pre
           </button>
         </div>
       )}
-      <ClassSharingControls students={students} service={sharingApi} />
+      {showAdvanced && <div id="teacher-advanced-settings"><ClassSharingControls students={students} service={sharingApi} /></div>}
       {previewId && <StudentPreview studentId={previewId} load={previewStudent} leaderboardsHref={preview ? "/gradebook-preview?view=leaders" : "/leaderboards"} onClose={() => setPreviewId(null)} />}
       <section className="students-card">
         <div className="section-heading">

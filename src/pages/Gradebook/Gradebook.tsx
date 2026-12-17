@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { GradebookSaveQueue } from "../../domain/gradebookSaveQueue";
+import { Link, useNavigate } from "react-router-dom";
 import type { CSSProperties, FormEvent, KeyboardEvent, RefObject } from "react";
 import { gradebookService, studentsService, errorMessage } from "../../services";
 import StudentName from "../../components/Students/StudentName";
@@ -159,7 +160,16 @@ function GradebookEditor({ editor, book, onApply, onClose }: { editor: Editor; b
 
 export default function Gradebook({ source = liveSource }: { source?: GradebookSource }) {
   const [books, setBooks] = useState<GradebookSummary[]>([]);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, updateDraft] = useState<Draft | null>(null);
+  const draftRef = useRef<Draft | null>(null);
+  const editVersion = useRef(0);
+  const rawEditPending = useRef(false);
+  const replayingLeave = useRef(false);
+  const navigate = useNavigate();
+  const setDraft = useCallback((value: Draft | null | ((current: Draft | null) => Draft | null)) => {
+    const next = typeof value === "function" ? value(draftRef.current) : value;
+    draftRef.current = next; updateDraft(next);
+  }, []);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -176,6 +186,25 @@ export default function Gradebook({ source = liveSource }: { source?: GradebookS
   const book = draft?.data;
   const [past, setPast] = useState<GradebookData[]>([]);
   const [future, setFuture] = useState<GradebookData[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveQueue] = useState(() => new GradebookSaveQueue(source.gradebooks.save));
+  useEffect(() => { saveQueue.connect({
+    saving: setSaving,
+    saved: (job, saved) => {
+      const current = draftRef.current;
+      if (current?.id === job.id) {
+        const sameData = JSON.stringify(current.data) === JSON.stringify(job.data);
+        setDraft({ ...current, revision: saved.revision, data: sameData ? saved.data : current.data });
+        if (editVersion.current === job.version && !rawEditPending.current && !gridRef.current?.querySelector('[aria-invalid="true"]')) setDirty(false);
+        setError("");
+        setSaveFailed(false);
+      }
+      const summary: GradebookSummary = { id: saved.id, title: saved.title, term: saved.term, revision: saved.revision, updatedAt: saved.updatedAt, semester: bookSemester(saved.data), classSubject: saved.data.classSubject ?? "", classSection: saved.data.classSection ?? "" };
+      setBooks(previous => [summary, ...previous.filter(item => item.id !== saved.id)]);
+    },
+    error: (job, cause) => { if (draftRef.current?.id === job.id) { setSaveFailed(true); setDirty(true); setError(`${errorMessage(cause)} Your edits are kept here. Retry saving or reload the saved version to resolve a conflict.`); } },
+  }); }, [saveQueue, setDraft]);
   useEffect(() => {
     let active = true;
     Promise.all([source.gradebooks.list(), source.roster()]).then(async ([items, currentRoster]) => {
@@ -193,23 +222,42 @@ export default function Gradebook({ source = liveSource }: { source?: GradebookS
       }
     }).catch(cause => { if (active) setError(errorMessage(cause)); }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [generation, source]);
+  }, [generation, source, setDraft]);
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !saving) return;
     function unload(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = ""; }
     function leave(event: MouseEvent) {
-      const target = event.target instanceof Element ? event.target.closest("a[href], button.login-button") : null;
-      if (target && !window.confirm("Leave gradebook and discard unsaved changes?")) { event.preventDefault(); event.stopPropagation(); }
+      if (replayingLeave.current) return;
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>("a[href], button.login-button") : null;
+      if (!target) return;
+      if (saveQueue.pending) {
+        event.preventDefault(); event.stopPropagation();
+        void saveQueue.flush().then(() => {
+          if (rawEditPending.current || gridRef.current?.querySelector('[aria-invalid="true"]')) { setError("Finish editing the current score before leaving."); return; }
+          if (target instanceof HTMLAnchorElement) {
+            const url = new URL(target.href);
+            if (url.origin === window.location.origin) navigate(url.pathname + url.search + url.hash);
+            else window.location.assign(url.href);
+          } else { replayingLeave.current = true; target.click(); replayingLeave.current = false; }
+        }).catch(() => setError("Changes have not been saved. Retry saving before leaving."));
+      } else if (!window.confirm("Leave gradebook and discard unsaved changes?")) { event.preventDefault(); event.stopPropagation(); }
     }
     window.addEventListener("beforeunload", unload);
     document.addEventListener("click", leave, true);
     return () => { window.removeEventListener("beforeunload", unload); document.removeEventListener("click", leave, true); };
-  }, [dirty]);
+  }, [dirty, saving, saveQueue, navigate]);
   function resetHistory() { setPast([]); setFuture([]); }
+  function queueData(current: Draft) {
+    try { saveQueue.enqueue({ ...current, data: validateGradebook(current.data), version: editVersion.current }); return true; }
+    catch (cause) { setSaveFailed(true); setError(errorMessage(cause)); return false; }
+  }
   function apply(data: GradebookData) {
-    if (!book || JSON.stringify(data) === JSON.stringify(book)) return;
-    setPast(current => [...current.slice(-99), book]); setFuture([]);
-    setDraft(current => current ? { ...current, data } : null); setDirty(true); setNotice("");
+    const current = draftRef.current;
+    if (!current || JSON.stringify(data) === JSON.stringify(current.data)) return;
+    setPast(previous => [...previous.slice(-99), current.data]); setFuture([]);
+    const next = { ...current, data };
+    editVersion.current++; setDraft(next); setDirty(true); setNotice(""); setSaveFailed(false);
+    queueData(next);
   }
   function travel(direction: "undo" | "redo") {
     if (!draft || busy) return;
@@ -217,7 +265,8 @@ export default function Gradebook({ source = liveSource }: { source?: GradebookS
     const next = stack.at(-1); if (!next) return;
     if (direction === "undo") { setPast(stack.slice(0, -1)); setFuture(current => [...current, draft.data]); }
     else { setFuture(stack.slice(0, -1)); setPast(current => [...current.slice(-99), draft.data]); }
-    setDraft({ ...draft, data: next }); setDirty(true); setNotice(""); setError("");
+    const current = draftRef.current; if (!current) return;
+    const changed = { ...current, data: next }; editVersion.current++; rawEditPending.current = false; setDraft(changed); setDirty(true); setNotice(""); setError(""); queueData(changed);
   }
   useEffect(() => {
     function keys(event: globalThis.KeyboardEvent) {
@@ -235,52 +284,65 @@ export default function Gradebook({ source = liveSource }: { source?: GradebookS
     return () => window.removeEventListener("keydown", keys);
   }, [editor]);
   async function switchContext(semester: Semester, key: string) {
-    if (!canDiscard()) return;
+    if (!(await saveBeforeSwitch())) return;
     const [classSubject, classSection] = key ? JSON.parse(key) as string[] : ["", ""];
     const existing = books.find(item => bookSemester(item) === semester && (item.classSubject ?? "") === classSubject && (item.classSection ?? "") === classSection);
     if (existing) { await open(existing.id, true); return; }
     const data = withGradebookRoster({ ...emptyGradebook(), title: classSubject || "Class gradebook", term: semesterLabel(semester), semester, classSubject, classSection }, roster);
-    setDraft({ id: crypto.randomUUID(), revision: null, data }); resetHistory(); setDirty(true); setError(""); setNotice(""); setSearch(""); setSubject(""); setSection("");
+    setDraft({ id: crypto.randomUUID(), revision: null, data }); rawEditPending.current = false; resetHistory(); setDirty(true); setError(""); setNotice(""); setSearch(""); setSubject(""); setSection("");
   }
-  function canDiscard() { return !dirty || window.confirm("Discard unsaved gradebook changes?"); }
-  function create() {
-    if (!canDiscard()) return;
+  async function saveBeforeSwitch() {
+    if (!dirty && !saveQueue.pending) return true;
+    return await save();
+  }
+  async function create() {
+    if (!(await saveBeforeSwitch())) return;
     setDraft({ id: crypto.randomUUID(), revision: null, data: withGradebookRoster(emptyGradebook(), roster) });
-    resetHistory(); setDirty(true); setError(""); setNotice(""); setSearch(""); setEditor({ type: "settings" });
+    rawEditPending.current = false; resetHistory(); setDirty(true); setError(""); setNotice(""); setSearch(""); setEditor({ type: "settings" });
   }
   async function open(id: string, approved = false) {
-    if (!id || (!approved && !canDiscard())) return;
+    if (!id || (!approved && !(await saveBeforeSwitch()))) return;
     setBusy(true); setError(""); setNotice("");
-    try { setDraft(await source.gradebooks.get(id)); resetHistory(); setDirty(false); setSearch(""); setSubject(""); setSection(""); }
+    try {
+      if (saveQueue.pending) { try { await saveQueue.flush(); } catch { if (!window.confirm("Reload saved data and discard the unsaved changes?")) return; saveQueue.discard(id); } }
+      if (rawEditPending.current || gridRef.current?.querySelector('[aria-invalid="true"]')) { if (!window.confirm("Reload saved data and discard the unfinished score?")) return; }
+      rawEditPending.current = false; setSaveFailed(false); setDraft(await source.gradebooks.get(id)); resetHistory(); setDirty(false); setSearch(""); setSubject(""); setSection(""); }
     catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(false); }
   }
   async function save() {
-    if (!draft) return;
-    if (document.querySelector('.gb-score-cell [aria-invalid="true"]')) { setError("Correct the highlighted score before saving."); return; }
-    setBusy(true); setError("");
+    const current = draftRef.current;
+    if (!current) return false;
+    if (gridRef.current?.querySelector('[aria-invalid="true"]') || rawEditPending.current) { setError("Correct or finish the highlighted score before saving."); return false; }
+    setError(""); setSaveFailed(false);
     try {
-      const saved = await source.gradebooks.save(draft.id, draft.revision, validateGradebook(draft.data));
-      setDraft(saved); setDirty(false); setNotice("All changes saved.");
-      const summary: GradebookSummary = { id: saved.id, title: saved.title, term: saved.term, revision: saved.revision, updatedAt: saved.updatedAt, semester: bookSemester(saved.data), classSubject: saved.data.classSubject ?? "", classSection: saved.data.classSection ?? "" };
-      setBooks(current => [summary, ...current.filter(item => item.id !== saved.id)]);
-    } catch (cause) { setError(errorMessage(cause)); }
-    finally { setBusy(false); }
+      if (!saveQueue.pending && !queueData(current)) return false;
+      await saveQueue.retry();
+      return true;
+    } catch { return false; }
   }
   async function deleteBook() {
+    if (saveQueue.pending && !(await save())) return;
+    const draft = draftRef.current;
     if (!draft || !window.confirm(`Delete “${draft.data.title}” and all its assignments and scores? Students will remain in the Axiom roster. This cannot be undone.`)) return;
     setBusy(true); setError("");
     try {
       if (draft.revision !== null) await source.gradebooks.delete(draft.id, draft.revision);
-      setBooks(current => current.filter(item => item.id !== draft.id)); setDraft(null); resetHistory(); setDirty(false); setNotice("Gradebook deleted.");
+      setBooks(current => current.filter(item => item.id !== draft.id)); setDraft(null); rawEditPending.current = false; resetHistory(); setDirty(false); setNotice("Gradebook deleted.");
     } catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(false); }
   }
   function setScore(studentId: string, assignmentId: string, value: GradebookScore | undefined) {
-    if (!book || book.scores[studentId]?.[assignmentId] === value) return;
-    const row = { ...book.scores[studentId] };
+    const current = draftRef.current; if (!current) return;
+    const wasEditing = rawEditPending.current; rawEditPending.current = false;
+    if (current.data.scores[studentId]?.[assignmentId] === value) {
+      if (wasEditing && saveQueue.pending) queueData(current);
+      else if (wasEditing && current.revision !== null && !gridRef.current?.querySelector('[aria-invalid="true"]')) setDirty(false);
+      return;
+    }
+    const row = { ...current.data.scores[studentId] };
     if (value === undefined) delete row[assignmentId]; else row[assignmentId] = value;
-    apply({ ...book, scores: { ...book.scores, [studentId]: row } });
+    apply({ ...current.data, scores: { ...current.data.scores, [studentId]: row } });
   }
   const averages = new Map(book?.students.map(student => [student.id, gradebookAverage(book, student.id)]));
   const scopedStudents = book?.students.filter(student => (!subject || student.subject === subject) && (!section || student.section === section)) ?? [];
@@ -309,9 +371,9 @@ export default function Gradebook({ source = liveSource }: { source?: GradebookS
     {book && draft && <>
       <div className="gb-workspace" style={{ "--gb-header-height": `${headerHeight}px` } as CSSProperties}>
         <div className="gb-title-row"><div><p className="eyebrow">{book.term || "Class gradebook"}</p><h2>{book.title}</h2><p>{book.method === "points" ? "Total-points grading" : "Weighted-category grading"} · {book.students.length} students · {book.assignments.length} assignments</p></div>
-          <div className="gb-save-area"><span role="status" className={dirty ? "gb-unsaved" : "gb-saved"}>{dirty ? "● Unsaved changes" : "✓ Saved"}</span><button className="gb-primary" disabled={busy || !dirty} onClick={() => void save()}>Save changes</button></div>
+          <div className="gb-save-area"><span className="count-badge">Autosave on</span><span role="status" className={dirty || saving || saveFailed ? "gb-unsaved" : "gb-saved"}>{saving ? "Saving…" : saveFailed ? "Save failed · edits kept" : dirty ? "Editing…" : "✓ Saved"}</span><button className="gb-primary" disabled={busy || saving || (!dirty && !saveFailed)} onClick={() => void save()}>{saveFailed ? "Retry save" : "Save now"}</button></div>
         </div>
-        <fieldset disabled={busy} className="gb-tools"><button id="gradebook-undo" disabled={busy || !past.length} title="Undo (Ctrl/Cmd+Z)" onClick={() => travel("undo")}>↶ Undo</button><button id="gradebook-redo" disabled={busy || !future.length} title="Redo (Ctrl/Cmd+Shift+Z or Ctrl+Y)" onClick={() => travel("redo")}>↷ Redo</button><button onClick={() => setEditor({ type: "assignment" })} disabled={book.assignments.length >= 100}>+ Assignment</button>{source.manageRosterHref && <Link className="gb-roster-link" to={source.manageRosterHref}>Manage roster</Link>}<button onClick={() => setEditor({ type: "settings" })}>Settings</button><div className="gb-tools-spacer" /><button disabled={draft.revision === null} onClick={() => void open(draft.id)}>Reload saved</button><button className="gb-danger" onClick={() => void deleteBook()}>Delete gradebook</button></fieldset>
+        <fieldset disabled={busy} className="gb-tools"><button id="gradebook-undo" disabled={busy || !past.length} title="Undo (Ctrl/Cmd+Z)" onClick={() => travel("undo")}>↶ Undo</button><button id="gradebook-redo" disabled={busy || !future.length} title="Redo (Ctrl/Cmd+Shift+Z or Ctrl+Y)" onClick={() => travel("redo")}>↷ Redo</button><button onClick={() => setEditor({ type: "assignment" })} disabled={book.assignments.length >= 100}>+ Assignment</button>{source.manageRosterHref && <Link className="gb-roster-link" to={source.manageRosterHref}>Manage roster</Link>}<button onClick={() => setEditor({ type: "settings" })}>Settings</button><div className="gb-tools-spacer" /><button disabled={draft.revision === null} onClick={() => void open(draft.id, true)}>Reload saved</button><button className="gb-danger" onClick={() => void deleteBook()}>Delete gradebook</button></fieldset>
         <div className="gb-controls"><div className="gb-roster-filters"><label>Subject<select value={subject} onChange={event => { setSubject(event.target.value); setSection(""); }}><option value="">All subjects</option>{subjects.map(value => <option key={value} value={value}>{value}</option>)}</select></label><label>Class<select value={section} onChange={event => setSection(event.target.value)}><option value="">All classes</option>{sections.map(value => <option key={value} value={value}>{value}</option>)}</select></label></div>
         <div className="gb-grid-toolbar"><label><span className="sr-only">Find a student</span><input placeholder="Find a student or class…" value={search} onChange={event => setSearch(event.target.value)} /></label><label className="gb-sort">Sort students<select value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="class">Class, then name</option><option value="name">Student name</option><option value="grade">Highest grade</option></select></label><div className="gb-average"><span>Class average</span><strong>{percent(classAverage)}</strong></div></div></div>
         <AssignmentScroll key={draft.id} gridRef={gridRef} count={book.assignments.length} />
@@ -321,13 +383,13 @@ export default function Gradebook({ source = liveSource }: { source?: GradebookS
             {book.assignments.map(assignment => <th scope="col" key={assignment.id} className="gb-assignment-col"><button title={`Edit assignment: ${assignment.title}`} onClick={() => setEditor({ type: "assignment", assignment })}><span className="gb-assignment-label"><span className="gb-assignment-date">{assignment.date}</span><strong>{assignment.title}</strong><span className="gb-assignment-category">{book.categories.find(item => item.id === assignment.categoryId)?.name}</span><b>{assignment.maxScore} points</b></span></button></th>)}
             <th className="gb-add-col" scope="col"><button disabled={book.assignments.length >= 100} onClick={() => setEditor({ type: "assignment" })} aria-label="Add assignment">+</button></th><th className="gb-end-col" scope="col"><span className="sr-only">End of assignments</span></th>
           </tr></thead><tbody>{students.map((student, row) => <tr key={student.id} className={sort === "class" && row > 0 && (student.section !== students[row - 1].section || student.subject !== students[row - 1].subject) ? "gb-class-start" : undefined}><td className="gb-class-col">{student.section || "—"}</td><th scope="row" className="gb-student-col"><div className="gb-student-name"><StudentName name={student.name} /><span>{student.subject}</span></div></th><td className="gb-grade-col"><div className="gb-grade-value"><strong>{percent(averages.get(student.id) ?? null)}</strong><span>{gradebookLetter(averages.get(student.id) ?? null)}</span></div></td>
-            {book.assignments.map((assignment, column) => <td key={assignment.id}><ScoreCell key={`${student.id}-${assignment.id}-${book.scores[student.id]?.[assignment.id] ?? "blank"}`} value={book.scores[student.id]?.[assignment.id]} max={assignment.maxScore} name={`${student.name}, ${assignment.title}, out of ${assignment.maxScore}`} row={row} column={column} onEdit={() => { setDirty(true); setNotice(""); }} onChange={value => setScore(student.id, assignment.id, value)} /></td>)}<td /><td className="gb-end-col" />
+            {book.assignments.map((assignment, column) => <td key={assignment.id}><ScoreCell key={`${student.id}-${assignment.id}-${book.scores[student.id]?.[assignment.id] ?? "blank"}`} value={book.scores[student.id]?.[assignment.id]} max={assignment.maxScore} name={`${student.name}, ${assignment.title}, out of ${assignment.maxScore}`} row={row} column={column} onEdit={() => { rawEditPending.current = true; editVersion.current++; setDirty(true); setNotice(""); }} onChange={value => setScore(student.id, assignment.id, value)} /></td>)}<td /><td className="gb-end-col" />
           </tr>)}</tbody></table>
           {!students.length && <div className="gb-grid-empty">{book.students.length ? "No students match your search." : "No students in the current Axiom roster. Add students in the Teacher section to populate this gradebook."}</div>}
         </div></fieldset>
         <div className="gb-grid-footer"><span><b>Blank</b> Ungraded · <b>0</b> Zero · <b>M</b> Missing (zero) · <b>X</b> Excused (excluded)</span><span>← → move across assignments · ↑ ↓ / Enter move between students · Tab moves across</span></div>
       </div>
-      <details className="gb-rules"><summary>How grades are calculated</summary><p>Grades update as you finish editing each score. Blank and excused work are excluded. Missing work counts as zero. Save changes to keep your work. Class average includes students in the selected subject/class with a calculated grade. Name search does not change the average.</p><p>Letter scale: A ≥ 90%, B ≥ 80%, C ≥ 70%, D below 70%. There are no pluses, minuses, or F grades. Cutoffs use the displayed percentage rounded to one decimal.</p><p>Gradebooks are shared between verified teachers. Grades here are independent of the existing Grades page.</p></details>
+      <details className="gb-rules"><summary>How grades are calculated</summary><p>Grades update as you finish editing each score. Blank and excused work are excluded. Missing work counts as zero. Valid changes autosave when you leave a cell. Watch the save status; failed saves keep edits here and offer Retry save. Class average includes students in the selected subject/class with a calculated grade. Name search does not change the average.</p><p>Letter scale: A ≥ 90%, B ≥ 80%, C ≥ 70%, D below 70%. There are no pluses, minuses, or F grades. Cutoffs use the displayed percentage rounded to one decimal.</p><p>Gradebooks are shared between verified teachers. Grades here are independent of the existing Grades page.</p></details>
       {editor && <GradebookEditor editor={editor} book={book} onApply={apply} onClose={() => setEditor(null)} />}
     </>}
   </section>;

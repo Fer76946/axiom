@@ -128,7 +128,7 @@ export default function GradebookPreview() {
   const view = params.get("view") ?? "gradebook";
   return <div className="gb-preview-page">
     <p className="feedback feedback--success preview-notice" role="status">Local preview · Sample students and scores only. Changes stay in this tab and reset when you refresh.</p>
-    <nav className="preview-navigation" aria-label="Sample workspace">{[["teacher", "Teacher"], ["gradebook", "Gradebook"], ["leaders", "Leader Boards"], ["reports", "Reports"], ["student", "Student view"]].map(([key, label]) => <NavLink key={key} to={`?view=${key}`} className={view === key ? "preview-active" : ""}>{label}</NavLink>)}</nav>
+    <nav className="preview-navigation" aria-label="Sample workspace">{[["teacher", "Teacher"], ["gradebook", "Gradebook"], ["leaders", "Leaderboards"], ["reports", "Reports"], ["student", "Student view"]].map(([key, label]) => <NavLink key={key} to={`?view=${key}`} className={view === key ? "preview-active" : ""}>{label}</NavLink>)}</nav>
     {view === "teacher" ? <Teacher studentsApi={store.studentsApi} gradesApi={store.gradesApi} preview sharingApi={store.sharingApi} previewStudent={store.experience} reportsHref="/gradebook-preview?view=reports" /> : view === "student" ? <SampleStudent store={store} /> : view === "leaders" ? <Leaderboards load={store.leaders} /> : view === "reports" ? <Reports service={store.source.gradebooks} /> : <Gradebook source={store.source} />}
   </div>;
 }

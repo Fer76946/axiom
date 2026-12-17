@@ -26,7 +26,7 @@ export default function StudentView({ experience, leaderboardsHref = "/leaderboa
         <ul className="assessment-list">{data.assessments.map(item => <li key={item.id}><div><strong>{item.title}</strong><p>{item.date}</p></div><span>{Math.round(item.score / item.maxScore * 1000) / 10}% <small>({item.score}/{item.maxScore})</small></span></li>)}</ul>
       </article>
     </div>
-    <div className="student-extras">{experience.leaderboardEnabled && <Link className="gb-roster-link" to={leaderboardsHref}>Leader Boards</Link>}</div>
+    <div className="student-extras">{experience.leaderboardEnabled && <Link className="gb-roster-link" to={leaderboardsHref}>Leaderboards</Link>}</div>
     {experience.progressReportsEnabled ? experience.progressReports.length ? <Suspense fallback={<p role="status">Loading progress report…</p>}><Reports service={reportService} studentMode /></Suspense> : <p>Your teacher has enabled progress reports. A saved semester report will appear when available.</p> : <p className="student-sharing-note">Your teacher has not shared progress reports for this class.</p>}
   </section>;
 }
